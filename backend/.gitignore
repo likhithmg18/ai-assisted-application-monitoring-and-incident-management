@@ -1,0 +1,31 @@
+
+# Environment secrets
+.env
+.env.*
+backend/.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Local development utilities
+backend/update_test_users.py
+
+# Node.js
+node_modules/
+
+# Build files
+dist/
+build/
+
+# Logs
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.vscode/
+.idea/
