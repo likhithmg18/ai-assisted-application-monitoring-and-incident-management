@@ -59,6 +59,53 @@ function App() {
 
 
   // =====================================
+  // HANDLE AUTHENTICATION FAILURE
+  // =====================================
+
+  const handleAuthenticationFailure = () => {
+
+    // Clear the local session
+    localStorage.removeItem("access_token");
+
+    setIsAuthenticated(false);
+    setProfile(null);
+    setIncidents([]);
+    setShowForm(false);
+
+    setUsername("");
+    setPassword("");
+
+    setError("Your session has expired. Please log in again.");
+
+  };
+
+
+  // =====================================
+  // LISTEN FOR SESSION EXPIRY
+  // =====================================
+
+  useEffect(() => {
+
+    const handleSessionExpired = () => {
+      handleAuthenticationFailure();
+    };
+
+    window.addEventListener(
+      "auth:session-expired",
+      handleSessionExpired
+    );
+
+    return () => {
+      window.removeEventListener(
+        "auth:session-expired",
+        handleSessionExpired
+      );
+    };
+
+  }, []);
+
+
+  // =====================================
   // FETCH PROFILE AND INCIDENTS AFTER LOGIN
   // =====================================
 
@@ -70,24 +117,6 @@ function App() {
     }
 
   }, [isAuthenticated]);
-
-
-  // =====================================
-  // HANDLE AUTHENTICATION FAILURE
-  // =====================================
-
-  const handleAuthenticationFailure = () => {
-
-    logoutUser();
-
-    setIsAuthenticated(false);
-    setProfile(null);
-    setIncidents([]);
-    setShowForm(false);
-
-    setError("Your session has expired. Please log in again.");
-
-  };
 
 
   // =====================================
@@ -406,10 +435,9 @@ function App() {
   // LOGOUT FUNCTION
   // =====================================
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
 
-    logoutUser();
-
+    // Clear the UI immediately
     setIsAuthenticated(false);
     setProfile(null);
     setIncidents([]);
@@ -421,6 +449,17 @@ function App() {
     setSuccessMessage("");
 
     resetForm();
+
+    // Revoke refresh token on the backend
+    try {
+
+      await logoutUser();
+
+    } catch (err) {
+
+      console.error("Logout request failed:", err);
+
+    }
 
   };
 

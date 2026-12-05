@@ -1,11 +1,22 @@
 
-from sqlalchemy import Column, Integer, String, Text, DateTime
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    DateTime,
+    Boolean,
+    ForeignKey
+)
 from sqlalchemy.sql import func
 
 from database import Base
 
 
-# Incident Database Model
+# ==============================
+# INCIDENT DATABASE MODEL
+# ==============================
+
 class Incident(Base):
 
     __tablename__ = "incidents"
@@ -26,7 +37,10 @@ class Incident(Base):
     )
 
 
-# User Database Model
+# ==============================
+# USER DATABASE MODEL
+# ==============================
+
 class User(Base):
 
     __tablename__ = "users"
@@ -40,6 +54,46 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
 
     role = Column(String(20), default="EMPLOYEE")
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
+
+
+# ==============================
+# REFRESH TOKEN DATABASE MODEL
+# ==============================
+
+class RefreshToken(Base):
+
+    __tablename__ = "refresh_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    token_hash = Column(
+        String(64),
+        unique=True,
+        nullable=False
+    )
+
+    expires_at = Column(
+        DateTime(timezone=True),
+        nullable=False
+    )
+
+    revoked = Column(
+        Boolean,
+        default=False,
+        nullable=False
+    )
 
     created_at = Column(
         DateTime(timezone=True),
