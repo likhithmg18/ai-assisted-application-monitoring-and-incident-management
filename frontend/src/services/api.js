@@ -137,11 +137,17 @@ export const getMyProfile = async () => {
 
 
 // =====================================
-// GET ALL INCIDENTS API
+// GET INCIDENTS WITH SEARCH AND FILTERS
 // =====================================
 
-export const getIncidents = async () => {
-  const response = await api.get("/incidents");
+export const getIncidents = async (filters = {}) => {
+  const response = await api.get("/incidents", {
+    params: {
+      severity: filters.severity || undefined,
+      status: filters.status || undefined,
+      search: filters.search?.trim() || undefined,
+    },
+  });
 
   return response.data;
 };

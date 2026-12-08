@@ -1,16 +1,31 @@
+
 import hashlib
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Depends, Cookie, Response
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Depends,
+    Cookie,
+    Response,
+    Query,
+    Request,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from pydantic import BaseModel, Field, EmailStr
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+
+from prometheus_fastapi_instrumentator import Instrumentator
 
 import models
 from database import engine, get_db
+from logging_config import setup_logging, app_logger
 from auth import (
     hash_password,
     verify_password,
@@ -30,6 +45,76 @@ app = FastAPI(
     title="AI Incident Management System",
     description="Application Monitoring and Incident Management API",
     version="1.0.0",
+)
+
+
+# ==============================
+# APPLICATION LOGGING
+# ==============================
+
+setup_logging()
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start_time = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+        duration = time.perf_counter() - start_time
+
+        if response.status_code >= 500:
+            app_logger.error(
+                "%s %s | Status: %s | Duration: %.4f seconds",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration,
+            )
+
+        elif response.status_code >= 400:
+            app_logger.warning(
+                "%s %s | Status: %s | Duration: %.4f seconds",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration,
+            )
+
+        else:
+            app_logger.info(
+                "%s %s | Status: %s | Duration: %.4f seconds",
+                request.method,
+                request.url.path,
+                response.status_code,
+                duration,
+            )
+
+        return response
+
+    except Exception:
+        duration = time.perf_counter() - start_time
+
+        app_logger.exception(
+            "%s %s | Unhandled exception | Duration: %.4f seconds",
+            request.method,
+            request.url.path,
+            duration,
+        )
+
+        raise
+
+
+# ==============================
+# PROMETHEUS METRICS
+# ==============================
+
+instrumentator = Instrumentator()
+
+instrumentator.instrument(app).expose(
+    app,
+    endpoint="/metrics",
+    include_in_schema=True,
 )
 
 
@@ -75,7 +160,7 @@ def set_refresh_cookie(response: Response, token: str) -> None:
         key="refresh_token",
         value=token,
         httponly=True,
-        secure=False,  # Set to True when deployed behind HTTPS.
+        secure=False,
         samesite="lax",
         max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/",
@@ -359,7 +444,6 @@ def refresh_access_token(
             detail="User not found",
         )
 
-    # Revoke the old refresh token before issuing a replacement.
     stored_token.revoked = True
 
     token_data = {
@@ -457,7 +541,7 @@ def home():
 
 
 # ==============================
-# HEALTH API
+# BACKEND HEALTH API
 # ==============================
 
 @app.get("/health")
@@ -466,6 +550,30 @@ def health_check():
         "status": "healthy",
         "application": "AI Incident Management System",
     }
+
+
+# ==============================
+# DATABASE HEALTH API
+# ==============================
+
+@app.get("/health/database")
+def database_health_check(
+    db: Session = Depends(get_db),
+):
+    try:
+        db.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "message": "PostgreSQL database is responding successfully.",
+        }
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL database connection failed.",
+        )
 
 
 # ==============================
@@ -498,10 +606,28 @@ def create_incident(
 
 @app.get("/incidents", response_model=IncidentListResponse)
 def get_incidents(
+    severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] | None = Query(default=None),
+    status: Literal["OPEN", "IN_PROGRESS", "RESOLVED"] | None = Query(default=None),
+    search: str | None = Query(default=None, min_length=1),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    incidents = db.query(models.Incident).all()
+    query = db.query(models.Incident)
+
+    if severity:
+        query = query.filter(models.Incident.severity == severity)
+
+    if status:
+        query = query.filter(models.Incident.status == status)
+
+    if search:
+        query = query.filter(
+            models.Incident.title.ilike(f"%{search}%")
+        )
+
+    incidents = query.order_by(
+        models.Incident.created_at.desc()
+    ).all()
 
     return {
         "total_incidents": len(incidents),
