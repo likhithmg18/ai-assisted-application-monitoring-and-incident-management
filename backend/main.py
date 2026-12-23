@@ -26,6 +26,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 import models
 from database import engine, get_db
 from logging_config import setup_logging, app_logger
+from ai_service import analyze_logs
 from auth import (
     hash_password,
     verify_password,
@@ -186,6 +187,14 @@ class IncidentCreate(BaseModel):
     description: str = Field(min_length=5)
     severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     status: Literal["OPEN", "IN_PROGRESS", "RESOLVED"] = "OPEN"
+
+
+# ==============================
+# AI LOG ANALYSIS REQUEST MODEL
+# ==============================
+
+class LogAnalysisRequest(BaseModel):
+    logs: str = Field(min_length=1, max_length=30000)
 
 
 # ==============================
@@ -574,6 +583,58 @@ def database_health_check(
             status_code=503,
             detail="PostgreSQL database connection failed.",
         )
+
+
+# ==============================
+# AI LOG ANALYSIS API
+# ==============================
+
+@app.post("/ai/analyze-logs")
+async def analyze_application_logs(
+    request_data: LogAnalysisRequest,
+    current_user: models.User = Depends(get_current_user),
+):
+    app_logger.info(
+        "AI log analysis requested by user_id=%s | log_characters=%s",
+        current_user.id,
+        len(request_data.logs),
+    )
+
+    try:
+        analysis = await analyze_logs(request_data.logs)
+
+        app_logger.info(
+            "AI log analysis completed successfully for user_id=%s",
+            current_user.id,
+        )
+
+        return {
+            "status": "success",
+            "model": "qwen2.5:3b",
+            "analysis": analysis,
+        }
+
+    except RuntimeError as exc:
+        app_logger.error(
+            "AI service unavailable for user_id=%s: %s",
+            current_user.id,
+            str(exc),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="AI analysis service is currently unavailable.",
+        ) from exc
+
+    except ValueError as exc:
+        app_logger.error(
+            "AI analysis response invalid for user_id=%s: %s",
+            current_user.id,
+            str(exc),
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="AI service returned an invalid analysis response.",
+        ) from exc
 
 
 # ==============================
